@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบจัดการคลังสินค้า (Store In/Out)</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+      body { padding: 20px; background-color: #f8f9fa; }
+      .container { max-width: 1200px; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+      input:focus, select:focus { border-color: #0d6efd; box-shadow: 0 0 5px rgba(13, 110, 253, 0.5); }
+      .report-table { font-size: 13.5px; }
+      .report-table th, .report-table td { padding: 5px 10px; white-space: nowrap; vertical-align: middle; }
+      .report-table thead th { position: sticky; top: 0; z-index: 1; box-shadow: 0 1px 1px rgba(0,0,0,0.1); }
+      .table-wrapper { max-height: 550px; overflow-y: auto; }
+      @media print {
+        @page { size: A4 portrait; margin: 10mm; }
+        body { padding: 0; background-color: white; }
+        .container { max-width: 100%; box-shadow: none; padding: 0; }
+        .nav-tabs, h2.main-title, .d-print-none { display: none !important; }
+        .table-wrapper { max-height: none !important; overflow: visible !important; border: none; }
+        .tab-content > .tab-pane { display: none !important; }
+        .tab-content > .active { display: block !important; }
+        .report-table { font-size: 11px !important; width: 100%; }
+        .report-table th, .report-table td { padding: 4px !important; white-space: normal !important; word-break: break-word; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h2 class="text-center mb-4 main-title">ระบบจัดการคลังสินค้า (Store In/Out)</h2>
+      
+      <ul class="nav nav-tabs" id="myTab" role="tablist">
+        <li class="nav-item"><button class="nav-link active" id="input-tab" data-bs-toggle="tab" data-bs-target="#input" type="button" role="tab">บันทึกรับเข้า</button></li>
+        <li class="nav-item"><button class="nav-link" id="issue-tab" data-bs-toggle="tab" data-bs-target="#issueTab" type="button" role="tab">บันทึกการเบิก</button></li>
+        <li class="nav-item"><button class="nav-link" id="report-tab" data-bs-toggle="tab" data-bs-target="#report" type="button" role="tab" onclick="loadReport()">รายงานรับเข้า</button></li>
+        <li class="nav-item"><button class="nav-link" id="issue-report-tab" data-bs-toggle="tab" data-bs-target="#issueReportTab" type="button" role="tab" onclick="loadIssueReport()">รายงานการเบิก</button></li>
+        <li class="nav-item"><button class="nav-link text-primary fw-bold" id="stock-tab" data-bs-toggle="tab" data-bs-target="#stockReportTab" type="button" role="tab" onclick="loadStockReport()">สต๊อกคงเหลือ</button></li>
+      </ul>
+      
+      <div class="tab-content mt-4">
+        <!-- 1. ฟอร์มบันทึกรับเข้า -->
+        <div class="tab-pane fade show active" id="input" role="tabpanel">
+          <div style="max-width: 800px; margin: 0 auto;">
+            <form id="receiveForm" onsubmit="handleFormSubmit(event)">
+              <div class="mb-3"><label class="form-label fw-bold">วันที่รับเข้า</label><input type="date" class="form-control focusable" name="receiveDate" id="receiveDate" required autofocus></div>
+              <div class="mb-3"><label class="form-label fw-bold">Item Code</label><select class="form-select focusable" name="itemCode" id="itemCode" onchange="updateItemDetails()" required><option value="">-- กำลังโหลดข้อมูล... --</option></select></div>
+              <div class="row mb-3">
+                <div class="col"><label class="form-label fw-bold">รายการ</label><input type="text" class="form-control bg-light" name="itemName" id="itemName" readonly></div>
+                <div class="col"><label class="form-label fw-bold">หน่วย</label><input type="text" class="form-control bg-light" name="unit" id="unit" readonly></div>
+              </div>
+              <div class="mb-3"><label class="form-label fw-bold">จำนวนที่รับเข้า</label><input type="number" class="form-control focusable" name="qty" min="0" step="0.01" required></div>
+              <div class="mb-3"><label class="form-label fw-bold">เลขที่ใบส่งของ</label><input type="text" class="form-control focusable" name="invoiceNo"></div>
+              <div class="mb-3"><label class="form-label fw-bold">ผู้รับของ/บันทึก</label><select class="form-select focusable" name="receiver" id="receiver" required><option value="">-- เลือกผู้รับของ/บันทึก --</option></select></div>
+              <button type="submit" class="btn btn-primary w-100 focusable mt-2" id="submitBtn">บันทึกข้อมูลรับเข้า</button>
+              <div id="statusMessage" class="mt-3 text-center fw-bold text-success"></div>
+            </form>
+          </div>
+        </div>
+        
+        <!-- 2. ฟอร์มบันทึกการเบิก -->
+        <div class="tab-pane fade" id="issueTab" role="tabpanel">
+          <div style="max-width: 800px; margin: 0 auto;">
+            <form id="issueForm" onsubmit="handleIssueFormSubmit(event)">
+              <div class="mb-3"><label class="form-label fw-bold">วันที่เบิก</label><input type="date" class="form-control focusable" name="issueDate" id="issueDate" required></div>
+              <div class="row mb-3">
+                <div class="col"><label class="form-label fw-bold">เล่มที่ใบเบิก</label><input type="text" class="form-control focusable" name="issueBookNo" id="issueBookNo"></div>
+                <div class="col"><label class="form-label fw-bold">เลขที่ใบเบิก</label><input type="text" class="form-control focusable" name="issueDocNo" id="issueDocNo"></div>
+              </div>
+              <div class="mb-3"><label class="form-label fw-bold">Item Code</label><select class="form-select focusable" name="issueItemCode" id="issueItemCode" onchange="updateIssueItemDetails()" required><option value="">-- เลือก Item Code --</option></select></div>
+              <div class="row mb-3">
+                <div class="col"><label class="form-label fw-bold">รายการ</label><input type="text" class="form-control bg-light" name="issueItemName" id="issueItemName" readonly></div>
+                <div class="col"><label class="form-label fw-bold">หน่วย</label><input type="text" class="form-control bg-light" name="issueUnit" id="issueUnit" readonly></div>
+              </div>
+              <div class="row mb-3">
+                <div class="col"><label class="form-label fw-bold">Lot No. (เลือกจากคลัง)</label><select class="form-select focusable" name="issueLotNo" id="issueLotNo" onchange="updateLotBalance()" required><option value="">-- เลือก Lot No. --</option></select></div>
+                <div class="col"><label class="form-label text-primary fw-bold">จำนวนคงเหลือใน Lot นี้</label><input type="text" class="form-control fw-bold text-primary bg-light" id="issueBalance" readonly placeholder="ระบบคำนวณอัตโนมัติ"></div>
+              </div>
+              <div class="mb-3"><label class="form-label fw-bold">จำนวนที่เบิก</label><input type="number" class="form-control focusable" name="issueQty" id="issueQty" min="0.01" step="0.01" required></div>
+              <div class="mb-3"><label class="form-label fw-bold">แผนกที่เบิก</label><select class="form-select focusable" name="issueDept" id="issueDept" required><option value="">-- เลือกแผนก --</option></select></div>
+              <div class="row mb-3">
+                <div class="col"><label class="form-label fw-bold">ผู้เบิก</label><select class="form-select focusable" name="issueRequester" id="issueRequester" required><option value="">-- เลือกผู้เบิก --</option></select></div>
+                <div class="col"><label class="form-label fw-bold">ผู้อนุมัติเบิก</label><select class="form-select focusable" name="issueApprover" id="issueApprover" required><option value="">-- เลือกผู้อนุมัติ --</option></select></div>
+              </div>
+              <div class="mb-3"><label class="form-label fw-bold">ผู้จ่ายของ/บันทึก</label><select class="form-select focusable" name="issueRecorder" id="issueRecorder" required><option value="">-- เลือกผู้จ่ายของ --</option></select></div>
+              <button type="submit" class="btn btn-danger w-100 focusable mt-2" id="issueSubmitBtn">บันทึกข้อมูลการเบิก</button>
+              <div id="issueStatusMessage" class="mt-3 text-center fw-bold text-success"></div>
+            </form>
+          </div>
+        </div>
+        
+        <!-- 3. หน้ารายงานรับเข้า -->
+        <div class="tab-pane fade" id="report" role="tabpanel">
+          <div class="row mb-2 d-print-none">
+            <div class="col-md-7 offset-md-5">
+              <div class="input-group">
+                <span class="input-group-text bg-primary text-white">📅 กรองวันที่</span>
+                <input type="date" id="recStartDate" class="form-control" onchange="filterDateTable('reportBody', 'recStartDate', 'recEndDate', 0)">
+                <span class="input-group-text">ถึง</span>
+                <input type="date" id="recEndDate" class="form-control" onchange="filterDateTable('reportBody', 'recStartDate', 'recEndDate', 0)">
+                <button class="btn btn-outline-secondary" onclick="clearDateFilter('recStartDate', 'recEndDate', 'reportBody')">ล้าง</button>
+              </div>
+            </div>
+          </div>
+          <h4 class="text-center d-none d-print-block mb-3">รายงานรับเข้าสินค้า</h4>
+          <div class="table-responsive table-wrapper">
+            <table class="table table-bordered table-striped table-hover report-table"><thead class="table-dark" id="reportHead"></thead><tbody id="reportBody"><tr><td colspan="15" class="text-center">กำลังโหลดข้อมูล...</td></tr></tbody></table>
+          </div>
+        </div>
+        
+        <!-- 4. หน้ารายงานการเบิก -->
+        <div class="tab-pane fade" id="issueReportTab" role="tabpanel">
+          <div class="row mb-2 d-print-none">
+            <div class="col-md-12 d-flex justify-content-end gap-2 flex-wrap">
+              <div class="input-group w-auto">
+                <span class="input-group-text bg-info text-white">🏢 แผนก</span>
+                <select id="issDeptFilter" class="form-select" onchange="filterIssueReport()"><option value="">-- ทั้งหมด --</option></select>
+              </div>
+              <div class="input-group w-auto">
+                <span class="input-group-text bg-primary text-white">📅 กรองวันที่</span>
+                <input type="date" id="issStartDate" class="form-control" onchange="filterIssueReport()">
+                <span class="input-group-text">ถึง</span>
+                <input type="date" id="issEndDate" class="form-control" onchange="filterIssueReport()">
+                <button class="btn btn-outline-secondary" onclick="clearIssueFilter()">ล้าง</button>
+              </div>
+            </div>
+          </div>
+          <h4 class="text-center d-none d-print-block mb-3">รายงานการเบิกสินค้า</h4>
+          <div class="table-responsive table-wrapper">
+            <table class="table table-bordered table-striped table-hover report-table"><thead class="table-dark" id="issueReportHead"></thead><tbody id="issueReportBody"><tr><td colspan="15" class="text-center">กำลังโหลดข้อมูล...</td></tr></tbody></table>
+          </div>
+        </div>
+
+        <!-- 5. หน้ารายงานสต๊อกคงเหลือ -->
+        <div class="tab-pane fade" id="stockReportTab" role="tabpanel">
+          <div class="row mb-2 d-print-none">
+            <div class="col-md-6 offset-md-6 d-flex justify-content-end gap-2">
+              <div class="input-group">
+                <span class="input-group-text bg-primary text-white">🔍 ค้นหา</span>
+                <input type="text" id="stockSearch" class="form-control" placeholder="พิมพ์รหัส/ชื่อ..." onkeyup="filterStockTable()">
+              </div>
+              <button class="btn btn-success" onclick="window.print()">🖨️ พิมพ์</button>
+            </div>
+          </div>
+          <h4 class="text-center d-none d-print-block mb-3">รายงานสต๊อกคงเหลือปัจจุบัน</h4>
+          <div class="table-responsive table-wrapper">
+            <table class="table table-bordered table-striped table-hover report-table"><thead class="table-dark" id="stockReportHead"></thead><tbody id="stockReportBody"><tr><td colspan="15" class="text-center">ระบบกำลังคำนวณประมวลผลสต๊อกคงเหลือ...</td></tr></tbody></table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // *** นำ Web App URL ของ Google Apps Script มาวางตรงนี้ ***
+      const API_URL = "https://script.google.com/macros/s/AKfycbyTiW2RJFYzLCyh_Qfa6gk1F2JOuOpE32cvS726iavPQduVq1_eQMREKRtvlezQ1j_WKw/exec";
+
+      let itemMasterData = [];
+      let currentLotsData = [];
+
+      window.onload = async function() {
+        document.getElementById('receiveDate').valueAsDate = new Date();
+        document.getElementById('issueDate').valueAsDate = new Date();
+        try {
+          const res = await fetch(`${API_URL}?action=getMasterData`);
+          const master = await res.json();
+          populateAllDropdowns(master);
+        } catch (err) {
+          alert("ไม่สามารถเชื่อมต่อฐานข้อมูลได้ กรุณาตรวจสอบ API_URL");
+        }
+      };
+
+      function populateAllDropdowns(master) {
+        itemMasterData = master.items;
+        let recSelect = document.getElementById("itemCode");
+        let issSelect = document.getElementById("issueItemCode");
+        recSelect.innerHTML = '<option value="">-- เลือก Item Code --</option>';
+        master.items.forEach(i => {
+          let opt = new Option(i.itemCode + " - " + i.itemName, i.itemCode);
+          recSelect.add(opt.cloneNode(true));
+          issSelect.add(opt);
+        });
+        let issDeptFilter = document.getElementById("issDeptFilter");
+        master.departments.forEach(d => {
+          document.getElementById("issueDept").add(new Option(d, d));
+          if (issDeptFilter) issDeptFilter.add(new Option(d, d));
+        });
+        master.requesters.forEach(r => document.getElementById("issueRequester").add(new Option(r, r)));
+        master.approvers.forEach(a => document.getElementById("issueApprover").add(new Option(a, a)));
+        let recReceiver = document.getElementById("receiver");
+        let issRecorder = document.getElementById("issueRecorder");
+        master.recorders.forEach(x => { recReceiver.add(new Option(x, x)); issRecorder.add(new Option(x, x)); });
+      }
+
+      function updateItemDetails() {
+        let code = document.getElementById("itemCode").value;
+        let item = itemMasterData.find(i => i.itemCode === code);
+        document.getElementById("itemName").value = item ? item.itemName : "";
+        document.getElementById("unit").value = item ? item.unit : "";
+      }
+
+      async function updateIssueItemDetails() {
+        let code = document.getElementById("issueItemCode").value;
+        let item = itemMasterData.find(i => i.itemCode === code);
+        let lotSelect = document.getElementById("issueLotNo");
+        lotSelect.innerHTML = '<option value="">-- กำลังค้นหา Lot... --</option>';
+        document.getElementById("issueBalance").value = "";
+        if (item) {
+          document.getElementById("issueItemName").value = item.itemName;
+          document.getElementById("issueUnit").value = item.unit;
+          const res = await fetch(`${API_URL}?action=getAvailableLots&itemCode=${encodeURIComponent(code)}`);
+          const lots = await res.json();
+          populateLotsDropdown(lots);
+        } else {
+          lotSelect.innerHTML = '<option value="">-- เลือก Lot No. --</option>';
+          document.getElementById("issueItemName").value = "";
+          document.getElementById("issueUnit").value = "";
+        }
+      }
+
+      function populateLotsDropdown(lots) {
+        currentLotsData = lots;
+        let lotSelect = document.getElementById("issueLotNo");
+        lotSelect.innerHTML = '<option value="">-- เลือก Lot No. --</option>';
+        lots.forEach(l => lotSelect.add(new Option(`${l.lotNo} (คงเหลือ: ${l.balance})`, l.lotNo)));
+      }
+
+      function updateLotBalance() {
+        let lot = document.getElementById("issueLotNo").value;
+        let info = currentLotsData.find(l => l.lotNo === lot);
+        if (info) {
+          document.getElementById("issueBalance").value = info.balance;
+          document.getElementById("issueQty").max = info.balance;
+        } else {
+          document.getElementById("issueBalance").value = "";
+          document.getElementById("issueQty").removeAttribute("max");
+        }
+      }
+
+      document.getElementById('receiveForm').addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); let els = Array.from(document.querySelectorAll('#receiveForm .focusable')); let idx = els.indexOf(document.activeElement); if (idx > -1) idx < els.length - 2 ? els[idx + 1].focus() : document.getElementById("submitBtn").click(); }
+      });
+      document.getElementById('issueForm').addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); let els = Array.from(document.querySelectorAll('#issueForm .focusable')); let idx = els.indexOf(document.activeElement); if (idx > -1) idx < els.length - 2 ? els[idx + 1].focus() : document.getElementById("issueSubmitBtn").click(); }
+      });
+
+      async function handleFormSubmit(event) {
+        event.preventDefault();
+        let btn = document.getElementById("submitBtn");
+        btn.disabled = true; btn.innerText = "กำลังบันทึก...";
+        let formData = Object.fromEntries(new FormData(event.target));
+
+        try {
+          const res = await fetch(API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "saveData", data: formData })
+          });
+          const result = await res.json();
+          if (result.status === "success") {
+            document.getElementById("statusMessage").innerHTML = `บันทึกสำเร็จ! เลข Lot: <span class='text-danger'>${result.lotNo}</span>`;
+            event.target.reset();
+            document.getElementById('receiveDate').valueAsDate = new Date();
+            document.getElementById("itemCode").focus();
+            setTimeout(() => { document.getElementById("statusMessage").innerHTML = ""; }, 5000);
+          } else { alert("เกิดข้อผิดพลาด: " + result.message); }
+        } catch (err) { alert("เชื่อมต่อล้มเหลว: " + err); }
+        btn.disabled = false; btn.innerText = "บันทึกข้อมูลรับเข้า";
+      }
+
+      async function handleIssueFormSubmit(event) {
+        event.preventDefault();
+        let qty = parseFloat(document.getElementById("issueQty").value) || 0;
+        let bal = parseFloat(document.getElementById("issueBalance").value) || 0;
+        if (qty > bal) { alert("เกิดข้อผิดพลาด: จำนวนที่เบิกห้ามเกินยอดคงเหลือใน Lot!"); return; }
+
+        let btn = document.getElementById("issueSubmitBtn");
+        btn.disabled = true; btn.innerText = "กำลังบันทึก...";
+        let formData = Object.fromEntries(new FormData(event.target));
+
+        try {
+          const res = await fetch(API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "saveIssueData", data: formData })
+          });
+          const result = await res.json();
+          if (result.status === "success") {
+            document.getElementById("issueStatusMessage").innerHTML = `บันทึกเบิกสำเร็จ! คงเหลือใน Lot นี้: <span class='text-primary'>${result.finalBalance}</span>`;
+            event.target.reset();
+            document.getElementById('issueDate').valueAsDate = new Date();
+            document.getElementById("issueBookNo").focus();
+            setTimeout(() => { document.getElementById("issueStatusMessage").innerHTML = ""; }, 5000);
+          } else { alert("เกิดข้อผิดพลาด: " + result.message); }
+        } catch (err) { alert("เชื่อมต่อล้มเหลว: " + err); }
+        btn.disabled = false; btn.innerText = "บันทึกข้อมูลการเบิก";
+      }
+
+      async function loadReport() {
+        clearDateFilter('recStartDate', 'recEndDate', 'reportBody');
+        document.getElementById("reportBody").innerHTML = "<tr><td colspan='15' class='text-center'>กำลังโหลดข้อมูล...</td></tr>";
+        const res = await fetch(`${API_URL}?action=getReportData`);
+        renderTable(await res.json(), "reportHead", "reportBody");
+      }
+
+      async function loadIssueReport() {
+        clearIssueFilter();
+        document.getElementById("issueReportBody").innerHTML = "<tr><td colspan='15' class='text-center'>กำลังโหลดข้อมูล...</td></tr>";
+        const res = await fetch(`${API_URL}?action=getIssueReportData`);
+        renderTable(await res.json(), "issueReportHead", "issueReportBody");
+      }
+
+      async function loadStockReport() {
+        document.getElementById("stockSearch").value = "";
+        document.getElementById("stockReportBody").innerHTML = "<tr><td colspan='15' class='text-center'>ระบบกำลังคำนวณประมวลผลสต๊อกคงเหลือ...</td></tr>";
+        const res = await fetch(`${API_URL}?action=updateAndGetStockData`);
+        renderTable(await res.json(), "stockReportHead", "stockReportBody");
+      }
+
+      function renderTable(data, headId, bodyId) {
+        if (data.length > 0) {
+          document.getElementById(headId).innerHTML = "<tr>" + data[0].map(c => `<th class="${headId === 'stockReportHead' ? 'text-center' : ''}">${c}</th>`).join('') + "</tr>";
+          let bHTML = "";
+          for (let i = data.length - 1; i > 0; i--) {
+            let isStockEmpty = (headId === "stockReportHead" && parseFloat(data[i][8]) === 0);
+            let rowStyle = isStockEmpty ? "color: #adb5bd; background-color: #f8f9fa;" : "";
+            bHTML += `<tr style="${rowStyle}">` + data[i].map((c, index) => {
+              let textAlignment = headId === "stockReportHead" ? "text-center" : ((!isNaN(c) && c !== "" && index > 4) ? "text-end" : "text-start");
+              return `<td class="${textAlignment}">${c}</td>`;
+            }).join('') + "</tr>";
+          }
+          document.getElementById(bodyId).innerHTML = bHTML;
+        }
+      }
+
+      function filterStockTable() {
+        let input = document.getElementById("stockSearch").value.toUpperCase();
+        let tr = document.getElementById("stockReportBody").getElementsByTagName("tr");
+        for (let i = 0; i < tr.length; i++) {
+          let tdCode = tr[i].getElementsByTagName("td")[2], tdName = tr[i].getElementsByTagName("td")[3];
+          if (tdCode || tdName) {
+            let txtCode = tdCode.textContent || tdCode.innerText, txtName = tdName.textContent || tdName.innerText;
+            tr[i].style.display = (txtCode.toUpperCase().indexOf(input) > -1 || txtName.toUpperCase().indexOf(input) > -1) ? "" : "none";
+          }
+        }
+      }
+
+      function filterDateTable(bodyId, startId, endId, dateColIdx) {
+        let start = document.getElementById(startId).value ? new Date(document.getElementById(startId).value).setHours(0,0,0,0) : null;
+        let end = document.getElementById(endId).value ? new Date(document.getElementById(endId).value).setHours(23,59,59,999) : null;
+        let tr = document.getElementById(bodyId).getElementsByTagName("tr");
+        for (let i = 0; i < tr.length; i++) {
+          let td = tr[i].getElementsByTagName("td")[dateColIdx];
+          if (td) {
+            let rowDate = new Date(td.textContent || td.innerText).setHours(0,0,0,0);
+            if (!isNaN(rowDate)) tr[i].style.display = ((start && rowDate < start) || (end && rowDate > end)) ? "none" : "";
+          }
+        }
+      }
+
+      function clearDateFilter(startId, endId, bodyId) {
+        document.getElementById(startId).value = ""; document.getElementById(endId).value = "";
+        let tbody = document.getElementById(bodyId);
+        if (tbody) { let tr = tbody.getElementsByTagName("tr"); for (let i = 0; i < tr.length; i++) tr[i].style.display = ""; }
+      }
+
+      function filterIssueReport() {
+        let start = document.getElementById('issStartDate').value ? new Date(document.getElementById('issStartDate').value).setHours(0,0,0,0) : null;
+        let end = document.getElementById('issEndDate').value ? new Date(document.getElementById('issEndDate').value).setHours(23,59,59,999) : null;
+        let dept = document.getElementById('issDeptFilter').value;
+        let tr = document.getElementById('issueReportBody').getElementsByTagName("tr");
+        for (let i = 0; i < tr.length; i++) {
+          let tdDate = tr[i].getElementsByTagName("td")[0], tdDept = tr[i].getElementsByTagName("td")[1];
+          if (tdDate && tdDept) {
+            let rowDate = new Date(tdDate.textContent || tdDate.innerText).setHours(0,0,0,0);
+            let rowDept = tdDept.textContent || tdDept.innerText;
+            let show = true;
+            if (!isNaN(rowDate) && ((start && rowDate < start) || (end && rowDate > end))) show = false;
+            if (dept !== "" && rowDept !== dept) show = false;
+            tr[i].style.display = show ? "" : "none";
+          }
+        }
+      }
+
+      function clearIssueFilter() {
+        document.getElementById('issStartDate').value = ""; document.getElementById('issEndDate').value = "";
+        if (document.getElementById('issDeptFilter')) document.getElementById('issDeptFilter').value = "";
+        let tbody = document.getElementById('issueReportBody');
+        if (tbody) { let tr = tbody.getElementsByTagName("tr"); for (let i = 0; i < tr.length; i++) tr[i].style.display = ""; }
+      }
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  </body>
+</html>
